@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Generate Consultant PDF</title>
+</head>
+<body>
+  <h1>Generate Consultant PDF</h1>
+
+  <label for="requestJson">Request JSON:</label><br>
+  <textarea id="requestJson" rows="8" cols="60">{
+  "consultant_name": "",
+  "reporting_date": ""
+}</textarea><br>
+  <button id="generate">Generate PDF</button>
+
+  <p id="status"></p>
+  <p><a id="download" hidden>Download PDF</a></p>
+  <iframe id="preview" title="PDF preview"
+          style="display:none; width:100%; height:700px;"></iframe>
+
+  <script>
+    const status = document.getElementById("status");
+    const preview = document.getElementById("preview");
+    const download = document.getElementById("download");
+    // Keep the current preview URL so it can be released when another PDF is generated.
+    let pdfUrl;
+
+    document.getElementById("generate").addEventListener("click", async () => {
+      let requestData;
+
+      try {
+        // Validate the JSON locally so malformed input gets a clear message.
+        requestData = JSON.parse(document.getElementById("requestJson").value);
+      } catch {
+        status.textContent = "The request body is not valid JSON.";
+        return;
+      }
+
+      status.textContent = "Generating...";
+      // Hide stale results while the new request is in progress.
+      download.hidden = true;
+      preview.style.display = "none";
+
+      try {
+        // Request PDF bytes explicitly so the browser can preview them as a document.
+        const response = await fetch(
+          "http://127.0.0.1:8000/generate_consultant_pdf",
+          {
+            method: "POST",
+            headers: {
+              "Accept": "application/pdf",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(requestData)
+          }
+        );
+
+        // Surface API validation and server errors instead of treating them as PDFs.
+        if (!response.ok) {
+          throw new Error(await response.text());
+        }
+
+        const blob = await response.blob();
+        if (blob.type !== "application/pdf") {
+          throw new Error(`Expected a PDF, received ${blob.type || "unknown type"}`);
+        }
+
+        // Release the previous preview URL before displaying the next report.
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        pdfUrl = URL.createObjectURL(blob);
+
+        // The same Blob URL powers both the inline preview and the download link.
+        preview.src = pdfUrl;
+        preview.style.display = "block";
+        download.href = pdfUrl;
+        download.download = "consultant_report.pdf";
+        download.hidden = false;
+        status.textContent = "PDF generated.";
+      } catch (error) {
+        // Keep failures visible in the page for users opening this helper locally.
+        status.textContent = `Request failed: ${error.message}`;
+        console.log(error.message)
+      }
+    });
+  </script>
+</body>
+</html>
